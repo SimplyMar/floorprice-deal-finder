@@ -1,0 +1,26 @@
+[
+  {
+    "file": "1-deals-board.jpg",
+    "route": "#/",
+    "viewport": "1280x800",
+    "description": "Cover view of Floorprice verified Black Friday 2026 ledger with 67 deals across 9 stores, audit KPIs, search/filter toolbar, and 6 featured multi-store deals."
+  },
+  {
+    "file": "2-filtered-search.jpg",
+    "route": "#/?cat=TVs+%26+Home+Theater&q=4K&sort=price-asc",
+    "viewport": "1280x800",
+    "description": "Active search ('4K') + category filter ('TVs & Home Theater') + Lowest Price sort showing all four honest verdict tiers (All-Time Low, Strong Deal, Routine Sale, Weak / Skip) across Best Buy, Target, Walmart, and B&H Photo."
+  },
+  {
+    "file": "3-deal-audit.jpg",
+    "route": "#/deal/keurig-k-express-essentials-walmart",
+    "viewport": "1280x800",
+    "description": "Single deal price audit page with tracked low vs typical street vs list gauge, verification ledger, shopper notes, and side-by-side Walmart vs Amazon cross-store comparison."
+  },
+  {
+    "file": "4-phone-view.jpg",
+    "route": "#/",
+    "viewport": "390x844",
+    "description": "Responsive single-column phone layout with compact header, horizontal category strip, working search/filters, and complete deal cards with zero horizontal overflow."
+  }
+]
