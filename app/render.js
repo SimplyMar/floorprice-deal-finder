@@ -1,16 +1,8 @@
-// Pure HTML renderers for Floorprice deal board, top cross-store strip, and controls.
+// Pure HTML renderers for Floorprice header, controls, cross-store strip, and deal cards.
 
-import {
-  computeDealScore,
-  computeSavings,
-  formatCheckedShort,
-  formatUsd,
-  pricePositionPct,
-  streetMarkerPct,
-  verdictInfo,
-} from './verdict.js';
+import { computeDealScore, computeSavings, formatCheckedShort, formatUsd, pricePositionPct, streetMarkerPct, verdictInfo } from './verdict.js';
 
-const STORE_CODE = {
+const RETAILER_BADGES = {
   Amazon: ['AMZ', '#1f2937'],
   'Best Buy': ['BBY', '#0046be'],
   Walmart: ['WMT', '#0053a6'],
@@ -23,257 +15,102 @@ const STORE_CODE = {
   'Acer Store': ['ACR', '#15803d'],
 };
 
-export function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+export function escapeHtml(raw) {
+  return String(raw ?? '').replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
-function renderBrandMark() {
-  return `<svg class="brand-mark" width="24" height="24" viewBox="0 0 26 26" aria-hidden="true">
-    <rect x="1" y="1" width="24" height="24" rx="5" fill="#121619"/>
-    <path d="M6 17.5L11 12.5L14.5 15.5L20 8.5" stroke="#10B981" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M16 8.5H20V12.5" stroke="#10B981" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-    <line x1="6" y1="20.5" x2="20" y2="20.5" stroke="#F7F5EF" stroke-width="1.5" stroke-opacity="0.5"/>
-  </svg>`;
+function logoSvg() {
+  return '<svg class="fp-mark" width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="#121619"/><path d="M6 17.5L11 12.5L14.5 15.5L20 8.5" stroke="#10B981" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 8.5H20V12.5" stroke="#10B981" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="6" y1="20.5" x2="20" y2="20.5" stroke="#F7F5EF" stroke-width="1.5" stroke-opacity="0.5"/></svg>';
 }
 
-function renderStoreBadge(store) {
-  const [code, color] = STORE_CODE[store] || [store.slice(0, 3).toUpperCase(), '#334155'];
-  return `<span class="store-tag"><span class="store-dot" style="background:${color}">${escapeHtml(code)}</span>${escapeHtml(store)}</span>`;
+function storeChip(store) {
+  const pair = RETAILER_BADGES[store] || [store.slice(0, 3).toUpperCase(), '#334155'];
+  return `<span class="fp-store"><span class="fp-store-code" style="background:${pair[1]}">${escapeHtml(pair[0])}</span>${escapeHtml(store)}</span>`;
 }
 
-export function renderMasthead(meta, summary, route, savedCount, compareCount) {
-  const navItems = [
-    { href: '#/', label: 'All Deals', badge: summary.total, active: route.name === 'board' },
-    { href: '#/compare', label: 'Store Compare', badge: compareCount, active: route.name === 'compare' },
-    { href: '#/saved', label: 'Watchlist', badge: savedCount, active: route.name === 'saved' },
+export function renderMasthead(meta, stats, route, savedTotal, compareTotal) {
+  const tabs = [
+    { href: '#/', text: 'All Deals', count: stats.total, on: route.name === 'board' },
+    { href: '#/compare', text: 'Store Compare', count: compareTotal, on: route.name === 'compare' },
+    { href: '#/saved', text: 'Watchlist', count: savedTotal, on: route.name === 'saved' },
   ];
-
-  return `<header class="masthead">
-    <div class="masthead-top">
-      <a class="brand" href="#/">
-        ${renderBrandMark()}
-        <span class="brand-copy">
-          <strong class="brand-name">FLOORPRICE</strong>
-          <span class="brand-sub">Black Friday &amp; Cyber Weekend Verified Price Ledger</span>
-        </span>
-      </a>
-      <nav class="main-nav" aria-label="Primary">
-        ${navItems
-          .map(
-            (n) => `<a class="nav-link${n.active ? ' is-active' : ''}" href="${n.href}">${escapeHtml(n.label)} <span class="nav-count">${n.badge}</span></a>`,
-          )
-          .join('')}
-      </nav>
-    </div>
-    <div class="ledger-strip" aria-label="Audit summary">
-      <div class="kpi"><span class="kpi-val">${summary.total}</span><span class="kpi-lbl">Verified Deals</span></div>
-      <div class="kpi"><span class="kpi-val">${summary.stores}</span><span class="kpi-lbl">Stores</span></div>
-      <div class="kpi kpi-low"><span class="kpi-val">${summary.allTimeLows}</span><span class="kpi-lbl">All-Time Lows</span></div>
-      <div class="kpi kpi-strong"><span class="kpi-val">${summary.strongDeals}</span><span class="kpi-lbl">Strong Drops</span></div>
-      <div class="kpi kpi-warn"><span class="kpi-val">${summary.flaggedWeak}</span><span class="kpi-lbl">Weak / Flagged</span></div>
-      <div class="kpi kpi-meta">
-        <span class="kpi-dot" aria-hidden="true"></span>
-        <span>Live audit <strong>${escapeHtml(formatCheckedShort(meta.lastAuditUtc))}</strong> · Direct merchant links</span>
-      </div>
-    </div>
-  </header>`;
+  const navHtml = tabs.map((t) => `<a class="fp-tab${t.on ? ' is-on' : ''}" href="${t.href}">${escapeHtml(t.text)} <span class="fp-tab-num">${t.count}</span></a>`).join('');
+  return `<header class="fp-head"><div class="fp-head-row"><a class="fp-brand" href="#/">${logoSvg()}<span class="fp-brand-text"><strong class="fp-title">FLOORPRICE</strong><span class="fp-subtitle">Black Friday &amp; Cyber Weekend Verified Price Ledger</span></span></a><nav class="fp-nav" aria-label="Primary">${navHtml}</nav></div><div class="fp-kpi-bar" aria-label="Audit summary"><div class="fp-kpi"><b>${stats.total}</b><span>Verified Deals</span></div><div class="fp-kpi"><b>${stats.stores}</b><span>Stores</span></div><div class="fp-kpi is-low"><b>${stats.allTimeLows}</b><span>All-Time Lows</span></div><div class="fp-kpi is-strong"><b>${stats.strongDeals}</b><span>Strong Drops</span></div><div class="fp-kpi is-bad"><b>${stats.flaggedWeak}</b><span>Weak / Flagged</span></div><div class="fp-kpi-time"><i class="fp-dot" aria-hidden="true"></i><span>Live audit <b>${escapeHtml(formatCheckedShort(meta.lastAuditUtc))}</b> · Direct merchant links</span></div></div></header>`;
 }
 
 export function renderCompareStrip(groups) {
   if (!groups.length) return '';
-  const topGroups = groups.slice(0, 4);
-  return `<section class="compare-top" aria-label="Same-product cross-store price comparison">
-    <div class="compare-top-head">
-      <div class="compare-top-title">
-        <strong>Cross-Store Checks</strong>
-        <span>Same product audited across competing retailers</span>
-      </div>
-      <a class="compare-all-link" href="#/compare">Compare all ${groups.length} pairs &rarr;</a>
-    </div>
-    <div class="compare-top-grid">
-      ${topGroups
-        .map((g) => {
-          const best = g.offers[0];
-          const runner = g.offers[1];
-          return `<a class="compare-mini-card" href="#/deal/${encodeURIComponent(best.id)}">
-            <div class="cmc-name">${escapeHtml(g.label)}</div>
-            <div class="cmc-prices">
-              <span class="cmc-best"><strong>${escapeHtml(best.store)} ${formatUsd(best.salePrice)}</strong></span>
-              <span class="cmc-vs">vs ${escapeHtml(runner.store)} ${formatUsd(runner.salePrice)}</span>
-            </div>
-            <div class="cmc-foot">${g.spread > 0 ? `Save ${formatUsd(g.spread)} at ${escapeHtml(best.store)}` : `Matched at ${formatUsd(best.salePrice)}`}</div>
-          </a>`;
-        })
-        .join('')}
-    </div>
-  </section>`;
+  const cards = groups.slice(0, 4).map((grp) => {
+    const win = grp.offers[0];
+    const alt = grp.offers[1];
+    const note = grp.spread > 0 ? `Save ${formatUsd(grp.spread)} at ${escapeHtml(win.store)}` : `Matched at ${formatUsd(win.salePrice)}`;
+    return `<a class="fp-cmp-card" href="#/deal/${encodeURIComponent(win.id)}"><div class="fp-cmp-name">${escapeHtml(grp.label)}</div><div class="fp-cmp-row"><b class="fp-cmp-win">${escapeHtml(win.store)} ${formatUsd(win.salePrice)}</b><span class="fp-cmp-alt">vs ${escapeHtml(alt.store)} ${formatUsd(alt.salePrice)}</span></div><div class="fp-cmp-note">${note}</div></a>`;
+  }).join('');
+  return `<section class="fp-cmp-strip" aria-label="Same-product cross-store price comparison"><div class="fp-cmp-head"><div><b>Cross-Store Checks</b> <span>Same product audited across competing retailers</span></div><a class="fp-cmp-all" href="#/compare">Compare all ${groups.length} pairs &rarr;</a></div><div class="fp-cmp-grid">${cards}</div></section>`;
 }
 
-export function renderControls(state, facets, shownCount, totalCount) {
-  const activeChips = [];
-  if (state.query.trim()) activeChips.push({ key: 'query', label: `Search: "${state.query.trim()}"` });
-  if (state.category !== 'all') activeChips.push({ key: 'category', label: state.category });
-  if (state.store !== 'all') activeChips.push({ key: 'store', label: `Store: ${state.store}` });
-  if (state.minDiscount > 0) activeChips.push({ key: 'minDiscount', label: `${state.minDiscount}%+ off` });
-  if (state.verdict !== 'all') activeChips.push({ key: 'verdict', label: verdictInfo(state.verdict).label });
-  if (state.maxPrice > 0) activeChips.push({ key: 'maxPrice', label: `Under $${state.maxPrice}` });
+export function renderControls(filters, facets, shown, total) {
+  const chips = [];
+  if (filters.query.trim()) chips.push(['query', `Search: "${filters.query.trim()}"`]);
+  if (filters.category !== 'all') chips.push(['category', filters.category]);
+  if (filters.store !== 'all') chips.push(['store', `Store: ${filters.store}`]);
+  if (filters.minDiscount > 0) chips.push(['minDiscount', `${filters.minDiscount}%+ off`]);
+  if (filters.verdict !== 'all') chips.push(['verdict', verdictInfo(filters.verdict).label]);
+  if (filters.maxPrice > 0) chips.push(['maxPrice', `Under $${filters.maxPrice}`]);
 
-  const catPills = [
-    `<button type="button" class="pill${state.category === 'all' ? ' is-active' : ''}" data-cat="all">All (${totalCount})</button>`,
-    ...facets.categories.map(
-      ([cat, count]) =>
-        `<button type="button" class="pill${state.category === cat ? ' is-active' : ''}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)} <span>${count}</span></button>`,
-    ),
-  ].join('');
+  const pills = [`<button type="button" class="fp-pill${filters.category === 'all' ? ' is-on' : ''}" data-cat="all">All (${total})</button>`]
+    .concat(facets.categories.map(([cat, n]) => `<button type="button" class="fp-pill${filters.category === cat ? ' is-on' : ''}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)} <span>${n}</span></button>`))
+    .join('');
 
-  return `<section class="controls" aria-label="Search and filter deals">
-    <div class="controls-row">
-      <label class="search-field">
-        <span class="sr-only">Search deals</span>
-        <input id="search-input" type="search" value="${escapeHtml(state.query)}" placeholder="Search product, brand, store, or verdict (e.g. OLED, Beats, Steam)…" autocomplete="off">
-      </label>
-      <div class="controls-selects">
-        <label class="select-field">
-          <span>Store</span>
-          <select id="store-select">
-            <option value="all">All (${facets.stores.length})</option>
-            ${facets.stores
-              .map(
-                ([st, c]) =>
-                  `<option value="${escapeHtml(st)}"${state.store === st ? ' selected' : ''}>${escapeHtml(st)} (${c})</option>`,
-              )
-              .join('')}
-          </select>
-        </label>
-        <label class="select-field">
-          <span>Min %</span>
-          <select id="discount-select">
-            <option value="0"${state.minDiscount === 0 ? ' selected' : ''}>Any %</option>
-            <option value="20"${state.minDiscount === 20 ? ' selected' : ''}>20%+</option>
-            <option value="30"${state.minDiscount === 30 ? ' selected' : ''}>30%+</option>
-            <option value="40"${state.minDiscount === 40 ? ' selected' : ''}>40%+</option>
-            <option value="50"${state.minDiscount === 50 ? ' selected' : ''}>50%+</option>
-          </select>
-        </label>
-        <label class="select-field">
-          <span>Verdict</span>
-          <select id="verdict-select">
-            <option value="all"${state.verdict === 'all' ? ' selected' : ''}>All verdicts</option>
-            <option value="all-time-low"${state.verdict === 'all-time-low' ? ' selected' : ''}>All-Time Low (${facets.verdicts.get('all-time-low') || 0})</option>
-            <option value="strong"${state.verdict === 'strong' ? ' selected' : ''}>Strong Deal (${facets.verdicts.get('strong') || 0})</option>
-            <option value="routine"${state.verdict === 'routine' ? ' selected' : ''}>Routine Sale (${facets.verdicts.get('routine') || 0})</option>
-            <option value="inflated"${state.verdict === 'inflated' ? ' selected' : ''}>Weak / Skip (${facets.verdicts.get('inflated') || 0})</option>
-          </select>
-        </label>
-        <label class="select-field">
-          <span>Sort</span>
-          <select id="sort-select">
-            <option value="verdict"${state.sort === 'verdict' ? ' selected' : ''}>Best Verdict</option>
-            <option value="score"${state.sort === 'score' ? ' selected' : ''}>Deal Score (0-100)</option>
-            <option value="discount"${state.sort === 'discount' ? ' selected' : ''}>Biggest % Off</option>
-            <option value="savings"${state.sort === 'savings' ? ' selected' : ''}>Most $ Saved</option>
-            <option value="price-asc"${state.sort === 'price-asc' ? ' selected' : ''}>Lowest Price</option>
-            <option value="checked"${state.sort === 'checked' ? ' selected' : ''}>Newest Check</option>
-          </select>
-        </label>
-      </div>
-    </div>
+  const storeOpts = facets.stores.map(([st, n]) => `<option value="${escapeHtml(st)}"${filters.store === st ? ' selected' : ''}>${escapeHtml(st)} (${n})</option>`).join('');
+  const discOpts = [0, 20, 30, 40, 50].map((v) => `<option value="${v}"${filters.minDiscount === v ? ' selected' : ''}>${v === 0 ? 'Any %' : `${v}%+`}</option>`).join('');
+  const vOpts = [
+    ['all', 'All verdicts'],
+    ['all-time-low', `All-Time Low (${facets.verdicts.get('all-time-low') || 0})`],
+    ['strong', `Strong Deal (${facets.verdicts.get('strong') || 0})`],
+    ['routine', `Routine Sale (${facets.verdicts.get('routine') || 0})`],
+    ['inflated', `Weak / Skip (${facets.verdicts.get('inflated') || 0})`],
+  ].map(([val, lbl]) => `<option value="${val}"${filters.verdict === val ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('');
+  const sOpts = [
+    ['verdict', 'Best Verdict'],
+    ['score', 'Deal Score (0-100)'],
+    ['discount', 'Biggest % Off'],
+    ['savings', 'Most $ Saved'],
+    ['price-asc', 'Lowest Price'],
+    ['checked', 'Newest Check'],
+  ].map(([val, lbl]) => `<option value="${val}"${filters.sort === val ? ' selected' : ''}>${lbl}</option>`).join('');
 
-    <div class="cat-strip" role="group" aria-label="Filter by category">${catPills}</div>
+  const chipHtml = chips.map(([k, lbl]) => `<button type="button" class="fp-chip" data-clear="${escapeHtml(k)}">${escapeHtml(lbl)} &times;</button>`).join('') + (chips.length ? '<button type="button" class="fp-chip fp-chip-rst" data-clear="all">Reset</button>' : '');
 
-    <div class="results-bar">
-      <div class="results-count">Showing <strong>${shownCount}</strong> of <strong>${totalCount}</strong> checked deals</div>
-      <div class="active-chips">
-        ${activeChips
-          .map(
-            (c) => `<button type="button" class="chip" data-clear="${escapeHtml(c.key)}">${escapeHtml(c.label)} &times;</button>`,
-          )
-          .join('')}
-        ${activeChips.length > 0 ? '<button type="button" class="chip chip-reset" data-clear="all">Reset</button>' : ''}
-      </div>
-    </div>
-  </section>`;
+  return `<section class="fp-controls" aria-label="Search and filter deals"><div class="fp-ctrl-row"><label class="fp-search"><span class="sr-only">Search deals</span><input id="search-input" type="search" value="${escapeHtml(filters.query)}" placeholder="Search product, brand, store, or verdict (e.g. OLED, Beats, Steam)…" autocomplete="off"></label><div class="fp-selects"><label class="fp-sel"><span>Store</span><select id="store-select"><option value="all">All (${facets.stores.length})</option>${storeOpts}</select></label><label class="fp-sel"><span>Min %</span><select id="discount-select">${discOpts}</select></label><label class="fp-sel"><span>Verdict</span><select id="verdict-select">${vOpts}</select></label><label class="fp-sel"><span>Sort</span><select id="sort-select">${sOpts}</select></label></div></div><div class="fp-pills" role="group" aria-label="Filter by category">${pills}</div><div class="fp-res-bar"><div>Showing <b>${shown}</b> of <b>${total}</b> checked deals</div><div class="fp-chips">${chipHtml}</div></div></section>`;
 }
 
-export function renderPriceBar(deal) {
-  const pos = pricePositionPct(deal);
-  const street = streetMarkerPct(deal);
-  const v = verdictInfo(deal.verdict);
-  return `<div class="gauge" title="Sale price vs tracked low and usual list">
-    <div class="gauge-track">
-      <span class="gauge-street" style="left:${street}%" title="Typical street ${formatUsd(deal.streetPrice)}"></span>
-      <span class="gauge-dot tone-${v.tone}" style="left:${pos}%"></span>
-    </div>
-    <div class="gauge-labels">
-      <span>Low ${formatUsd(deal.lowPrice)}</span>
-      <span>Street ${formatUsd(deal.streetPrice)}</span>
-      <span>List ${formatUsd(deal.usualPrice)}</span>
-    </div>
-  </div>`;
+export function renderPriceBar(item) {
+  const pos = pricePositionPct(item);
+  const street = streetMarkerPct(item);
+  const v = verdictInfo(item.verdict);
+  return `<div class="fp-gauge" title="Sale price vs tracked low and usual list"><div class="fp-gauge-track"><span class="fp-gauge-street" style="left:${street}%" title="Typical street ${formatUsd(item.streetPrice)}"></span><span class="fp-gauge-dot is-${v.tone}" style="left:${pos}%"></span></div><div class="fp-gauge-lbls"><span>Low ${formatUsd(item.lowPrice)}</span><span>Street ${formatUsd(item.streetPrice)}</span><span>List ${formatUsd(item.usualPrice)}</span></div></div>`;
 }
 
-export function renderDealCard(deal, isSaved, peerSummary) {
-  const { saved, pct } = computeSavings(deal);
-  const score = computeDealScore(deal);
-  const v = verdictInfo(deal.verdict);
+export function renderDealCard(item, saved, peerMeta) {
+  const { saved: amt, pct } = computeSavings(item);
+  const score = computeDealScore(item);
+  const v = verdictInfo(item.verdict);
 
-  let peerTag = '';
-  if (peerSummary && peerSummary.count > 1) {
-    if (peerSummary.bestId === deal.id && peerSummary.spread > 0) {
-      peerTag = `<span class="peer-badge is-best">Lowest of ${peerSummary.count} stores (-${formatUsd(peerSummary.spread)})</span>`;
-    } else if (peerSummary.spread === 0) {
-      peerTag = `<span class="peer-badge">Matched across ${peerSummary.count} stores</span>`;
-    } else {
-      peerTag = `<span class="peer-badge">Compare ${peerSummary.count} stores</span>`;
-    }
+  let peerChip = '';
+  if (peerMeta && peerMeta.count > 1) {
+    if (peerMeta.bestId === item.id && peerMeta.spread > 0) peerChip = ` <span class="fp-peer is-best">Lowest of ${peerMeta.count} stores (-${formatUsd(peerMeta.spread)})</span>`;
+    else if (peerMeta.spread === 0) peerChip = ` <span class="fp-peer">Matched across ${peerMeta.count} stores</span>`;
+    else peerChip = ` <span class="fp-peer">Compare ${peerMeta.count} stores</span>`;
   }
 
-  return `<article class="deal-card tone-border-${v.tone}">
-    <div class="card-top">
-      ${renderStoreBadge(deal.store)}
-      <div class="top-badges">
-        <span class="score-pill" title="Floorprice value score">${score}/100</span>
-        <span class="verdict-pill tone-${v.tone}">${escapeHtml(v.short)}</span>
-      </div>
-    </div>
-
-    <h2 class="deal-title">
-      <a href="#/deal/${encodeURIComponent(deal.id)}">${escapeHtml(deal.title)}</a>
-    </h2>
-    <div class="deal-cat">${escapeHtml(deal.category)}${deal.condition ? ` · <span class="cond-tag">${escapeHtml(deal.condition)}</span>` : ''}</div>
-
-    <div class="price-row">
-      <span class="sale-price">${formatUsd(deal.salePrice)}</span>
-      <span class="usual-price"><s>${formatUsd(deal.usualPrice)}</s></span>
-      <span class="pct-badge tone-${v.tone}">-${pct}%</span>
-      <span class="save-note">Save ${formatUsd(saved)}</span>
-    </div>
-
-    ${renderPriceBar(deal)}
-
-    <p class="verdict-evidence"><strong>Audit:</strong> ${escapeHtml(deal.verdictNote)}${peerTag ? ` ${peerTag}` : ''}</p>
-
-    <div class="provenance">${escapeHtml(formatCheckedShort(deal.checkedAt))} · ${escapeHtml(deal.sourceName)}</div>
-
-    <div class="card-actions">
-      <a class="btn-shop" href="${escapeHtml(deal.url)}" target="_blank" rel="noopener noreferrer">Shop ${escapeHtml(deal.store)} &nearr;</a>
-      <a class="btn-audit" href="#/deal/${encodeURIComponent(deal.id)}">Audit${peerSummary && peerSummary.count > 1 ? ` (${peerSummary.count})` : ''}</a>
-      <button type="button" class="btn-save${isSaved ? ' is-saved' : ''}" data-save="${escapeHtml(deal.id)}" aria-pressed="${isSaved ? 'true' : 'false'}">${isSaved ? 'Saved' : 'Save'}</button>
-    </div>
-  </article>`;
+  return `<article class="fp-card border-${v.tone}"><div class="fp-card-top">${storeChip(item.store)}<div class="fp-badges"><span class="fp-score">${score}/100</span><span class="fp-verdict is-${v.tone}">${escapeHtml(v.badge)}</span></div></div><h2 class="fp-card-title"><a href="#/deal/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a></h2><div class="fp-card-cat">${escapeHtml(item.category)}${item.condition ? ` · <span class="fp-cond">${escapeHtml(item.condition)}</span>` : ''}</div><div class="fp-price-row"><b class="fp-sale">${formatUsd(item.salePrice)}</b><span class="fp-usual"><s>${formatUsd(item.usualPrice)}</s></span><span class="fp-pct is-${v.tone}">-${pct}%</span><span class="fp-save">Save ${formatUsd(amt)}</span></div>${renderPriceBar(item)}<p class="fp-audit"><b>Audit:</b> ${escapeHtml(item.verdictNote)}${peerChip}</p><div class="fp-prov">${escapeHtml(formatCheckedShort(item.checkedAt))} · ${escapeHtml(item.sourceName)}</div><div class="fp-actions"><a class="fp-btn-shop" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">Shop ${escapeHtml(item.store)} &nearr;</a><a class="fp-btn-audit" href="#/deal/${encodeURIComponent(item.id)}">Audit${peerMeta && peerMeta.count > 1 ? ` (${peerMeta.count})` : ''}</a><button type="button" class="fp-btn-save${saved ? ' is-saved' : ''}" data-save="${escapeHtml(item.id)}" aria-pressed="${saved ? 'true' : 'false'}">${saved ? 'Saved' : 'Save'}</button></div></article>`;
 }
 
-export function renderEmptyState(isSavedView) {
-  return `<div class="empty-state">
-    <h2>${isSavedView ? 'Your watchlist is empty' : 'No verified deals match those filters'}</h2>
-    <p>${isSavedView ? 'Click Save on any deal card to track it here while comparing stores.' : 'Try lowering the minimum discount or clearing one of the active filters.'}</p>
-    <a class="btn-shop" href="#/" data-clear="all">${isSavedView ? 'Browse all deals' : 'Reset filters'}</a>
-  </div>`;
+export function renderEmptyState(savedView) {
+  return `<div class="fp-empty"><h2>${savedView ? 'Your watchlist is empty' : 'No verified deals match those filters'}</h2><p>${savedView ? 'Click Save on any deal card to track it while comparing stores.' : 'Try lowering the minimum discount or clearing one of the active filters.'}</p><a class="fp-btn-shop" href="#/" data-clear="all">${savedView ? 'Browse all deals' : 'Reset filters'}</a></div>`;
 }
 
 export function renderFooter(meta) {
-  return `<footer class="site-footer">
-    <div><strong>Floorprice</strong> · Verified Black Friday &amp; Cyber Weekend 2026 Ledger · ${escapeHtml(meta.auditScope)}</div>
-    <div>Last live audit: ${escapeHtml(formatCheckedShort(meta.lastAuditUtc))} · Every store link opens the merchant directly.</div>
-  </footer>`;
+  return `<footer class="fp-footer"><div><b>Floorprice</b> · Verified Black Friday &amp; Cyber Weekend 2026 Ledger · ${escapeHtml(meta.auditScope)}</div><div>Last live audit: ${escapeHtml(formatCheckedShort(meta.lastAuditUtc))} · Every store link opens the merchant directly.</div></footer>`;
 }

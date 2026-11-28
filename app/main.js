@@ -1,18 +1,11 @@
-// Hash router, interactive filter state, watchlist persistence, and lazy module loader.
+// Hash router, interactive filter state, watchlist storage, and lazy module loader.
 
 import { collectFacets, filterDeals, groupCrossStoreDeals, sortDeals, summarizeBoard } from './filter.js';
-import {
-  renderCompareStrip,
-  renderControls,
-  renderDealCard,
-  renderEmptyState,
-  renderFooter,
-  renderMasthead,
-} from './render.js';
+import { renderCompareStrip, renderControls, renderDealCard, renderEmptyState, renderFooter, renderMasthead } from './render.js';
 
-const root = document.getElementById('app');
+const appRoot = document.getElementById('app');
 
-const state = {
+const filters = {
   query: '',
   category: 'all',
   store: 'all',
@@ -21,224 +14,193 @@ const state = {
   maxPrice: 0,
   sort: 'verdict',
   savedOnly: false,
-  savedIds: loadSavedIds(),
+  savedIds: readSaved(),
 };
 
-let catalogCache = null;
-let detailModuleCache = null;
-let compareModuleCache = null;
-let lastHash = null;
+let catalogMod = null;
+let detailMod = null;
+let compareMod = null;
+let prevHash = null;
 
-function loadSavedIds() {
+function readSaved() {
   try {
-    const raw = localStorage.getItem('floorprice_saved_v2');
-    return new Set(raw ? JSON.parse(raw) : []);
+    const val = localStorage.getItem('floorprice_saved_v2');
+    return new Set(val ? JSON.parse(val) : []);
   } catch {
     return new Set();
   }
 }
 
-function persistSavedIds() {
+function writeSaved() {
   try {
-    localStorage.setItem('floorprice_saved_v2', JSON.stringify([...state.savedIds]));
+    localStorage.setItem('floorprice_saved_v2', JSON.stringify([...filters.savedIds]));
   } catch {
-    // Storage disabled in sandboxed contexts.
+    // Ignore storage denial in restricted frames.
   }
 }
 
-function parseRoute() {
-  const raw = location.hash || '#/';
-  const [pathPart, queryPart = ''] = raw.split('?');
-  const params = new URLSearchParams(queryPart);
-
-  const dealMatch = pathPart.match(/^#\/deal\/([^/?]+)/);
-  if (dealMatch) {
-    return { name: 'deal', id: decodeURIComponent(dealMatch[1]), params };
-  }
-  if (pathPart === '#/compare') return { name: 'compare', params };
-  if (pathPart === '#/saved') return { name: 'saved', params };
+function currentRoute() {
+  const hash = location.hash || '#/';
+  const [path, qs = ''] = hash.split('?');
+  const params = new URLSearchParams(qs);
+  const match = path.match(/^#\/deal\/([^/?]+)/);
+  if (match) return { name: 'deal', id: decodeURIComponent(match[1]), params };
+  if (path === '#/compare') return { name: 'compare', params };
+  if (path === '#/saved') return { name: 'saved', params };
   return { name: 'board', params };
 }
 
-function applyHashParams(params) {
-  resetFilters();
+function clearFilters() {
+  filters.query = '';
+  filters.category = 'all';
+  filters.store = 'all';
+  filters.minDiscount = 0;
+  filters.verdict = 'all';
+  filters.maxPrice = 0;
+  filters.sort = 'verdict';
+}
+
+function syncRouteParams(params) {
+  clearFilters();
   if (!params || [...params.keys()].length === 0) return;
-  if (params.has('q')) state.query = params.get('q') || '';
-  if (params.has('cat')) state.category = params.get('cat') || 'all';
-  if (params.has('store')) state.store = params.get('store') || 'all';
-  if (params.has('min')) state.minDiscount = Number(params.get('min')) || 0;
-  if (params.has('verdict')) state.verdict = params.get('verdict') || 'all';
-  if (params.has('sort')) state.sort = params.get('sort') || 'verdict';
+  if (params.has('q')) filters.query = params.get('q') || '';
+  if (params.has('cat')) filters.category = params.get('cat') || 'all';
+  if (params.has('store')) filters.store = params.get('store') || 'all';
+  if (params.has('min')) filters.minDiscount = Number(params.get('min')) || 0;
+  if (params.has('verdict')) filters.verdict = params.get('verdict') || 'all';
+  if (params.has('sort')) filters.sort = params.get('sort') || 'verdict';
 }
 
-function resetFilters() {
-  state.query = '';
-  state.category = 'all';
-  state.store = 'all';
-  state.minDiscount = 0;
-  state.verdict = 'all';
-  state.maxPrice = 0;
-  state.sort = 'verdict';
+async function getCatalog() {
+  if (!catalogMod) catalogMod = await import('./catalog.js');
+  return catalogMod;
 }
 
-async function ensureCatalog() {
-  if (!catalogCache) catalogCache = await import('./catalog.js');
-  return catalogCache;
+async function getDetailMod() {
+  if (!detailMod) detailMod = await import('./detail.js');
+  return detailMod;
 }
 
-async function ensureDetailModule() {
-  if (!detailModuleCache) detailModuleCache = await import('./detail.js');
-  return detailModuleCache;
+async function getCompareMod() {
+  if (!compareMod) compareMod = await import('./compare.js');
+  return compareMod;
 }
 
-async function ensureCompareModule() {
-  if (!compareModuleCache) compareModuleCache = await import('./compare.js');
-  return compareModuleCache;
-}
-
-function buildPeerSummaryMap(compareGroups) {
+function mapPeerMeta(groups) {
   const map = new Map();
-  for (const g of compareGroups) {
-    map.set(g.key, {
-      count: g.offers.length,
-      bestId: g.offers[0].id,
-      spread: g.spread,
-    });
-  }
+  for (const g of groups) map.set(g.key, { count: g.offers.length, bestId: g.offers[0].id, spread: g.spread });
   return map;
 }
 
-function wireInteractions(route) {
-  const search = document.getElementById('search-input');
-  if (search) {
-    search.addEventListener('input', (e) => {
-      state.query = e.target.value;
-      renderApp(false);
-      const next = document.getElementById('search-input');
-      if (next) {
-        next.focus();
-        next.setSelectionRange(next.value.length, next.value.length);
+function bindEvents(route) {
+  const searchEl = document.getElementById('search-input');
+  if (searchEl) {
+    searchEl.addEventListener('input', (ev) => {
+      filters.query = ev.target.value;
+      updateView(false);
+      const nextEl = document.getElementById('search-input');
+      if (nextEl) {
+        nextEl.focus();
+        nextEl.setSelectionRange(nextEl.value.length, nextEl.value.length);
       }
     });
   }
 
-  const bindSelect = (id, key, asNum = false) => {
-    const el = document.getElementById(id);
+  const hookSelect = (elId, prop, numeric = false) => {
+    const el = document.getElementById(elId);
     if (!el) return;
-    el.addEventListener('change', (e) => {
-      state[key] = asNum ? Number(e.target.value) : e.target.value;
-      renderApp(false);
+    el.addEventListener('change', (ev) => {
+      filters[prop] = numeric ? Number(ev.target.value) : ev.target.value;
+      updateView(false);
     });
   };
+  hookSelect('store-select', 'store');
+  hookSelect('discount-select', 'minDiscount', true);
+  hookSelect('verdict-select', 'verdict');
+  hookSelect('sort-select', 'sort');
 
-  bindSelect('store-select', 'store');
-  bindSelect('discount-select', 'minDiscount', true);
-  bindSelect('verdict-select', 'verdict');
-  bindSelect('sort-select', 'sort');
-
-  root.querySelectorAll('[data-cat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.category = btn.getAttribute('data-cat') || 'all';
-      renderApp(false);
+  appRoot.querySelectorAll('[data-cat]').forEach((el) => {
+    el.addEventListener('click', () => {
+      filters.category = el.getAttribute('data-cat') || 'all';
+      updateView(false);
     });
   });
 
-  root.querySelectorAll('[data-clear]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const target = btn.getAttribute('data-clear');
-      if (route.name !== 'saved') e.preventDefault();
-      if (target === 'all') resetFilters();
-      else if (target === 'query') state.query = '';
-      else if (target === 'category') state.category = 'all';
-      else if (target === 'store') state.store = 'all';
-      else if (target === 'minDiscount') state.minDiscount = 0;
-      else if (target === 'verdict') state.verdict = 'all';
-      else if (target === 'maxPrice') state.maxPrice = 0;
-      renderApp(false);
+  appRoot.querySelectorAll('[data-clear]').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      const key = el.getAttribute('data-clear');
+      if (route.name !== 'saved') ev.preventDefault();
+      if (key === 'all') clearFilters();
+      else if (key === 'query') filters.query = '';
+      else if (key === 'category') filters.category = 'all';
+      else if (key === 'store') filters.store = 'all';
+      else if (key === 'minDiscount') filters.minDiscount = 0;
+      else if (key === 'verdict') filters.verdict = 'all';
+      else if (key === 'maxPrice') filters.maxPrice = 0;
+      updateView(false);
     });
   });
 
-  root.querySelectorAll('[data-save]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-save');
+  appRoot.querySelectorAll('[data-save]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.getAttribute('data-save');
       if (!id) return;
-      if (state.savedIds.has(id)) state.savedIds.delete(id);
-      else state.savedIds.add(id);
-      persistSavedIds();
-      renderApp(false);
+      if (filters.savedIds.has(id)) filters.savedIds.delete(id);
+      else filters.savedIds.add(id);
+      writeSaved();
+      updateView(false);
     });
   });
 }
 
-async function renderApp(scrollTop = true) {
+async function updateView(scrollReset = true) {
   window.__shotReady = false;
-  const { META, DEALS } = await ensureCatalog();
-  const route = parseRoute();
-  const currentHash = location.hash || '#/';
-  if (currentHash !== lastHash) {
-    applyHashParams(route.params);
-    lastHash = currentHash;
+  const { META, DEALS } = await getCatalog();
+  const route = currentRoute();
+  const hash = location.hash || '#/';
+  if (hash !== prevHash) {
+    syncRouteParams(route.params);
+    prevHash = hash;
   }
-  state.savedOnly = route.name === 'saved';
+  filters.savedOnly = route.name === 'saved';
 
-  const summary = summarizeBoard(DEALS);
+  const stats = summarizeBoard(DEALS);
   const facets = collectFacets(DEALS);
-  const compareGroups = groupCrossStoreDeals(DEALS);
-  const peerSummaryMap = buildPeerSummaryMap(compareGroups);
-
-  let bodyHtml = '';
+  const groups = groupCrossStoreDeals(DEALS);
+  const peerMap = mapPeerMeta(groups);
+  let content = '';
 
   if (route.name === 'deal') {
-    const found = DEALS.find((d) => d.id === route.id);
-    if (found) {
-      const { renderDealDetail } = await ensureDetailModule();
-      document.title = `${found.title} — Floorprice`;
-      bodyHtml = renderDealDetail(found, DEALS, state.savedIds.has(found.id));
+    const deal = DEALS.find((x) => x.id === route.id);
+    if (deal) {
+      const { renderDealDetail } = await getDetailMod();
+      document.title = `${deal.title} — Floorprice`;
+      content = renderDealDetail(deal, DEALS, filters.savedIds.has(deal.id));
     } else {
       document.title = 'Deal Not Found — Floorprice';
-      bodyHtml = renderEmptyState(false);
+      content = renderEmptyState(false);
     }
   } else if (route.name === 'compare') {
-    const { renderComparePage } = await ensureCompareModule();
+    const { renderComparePage } = await getCompareMod();
     document.title = 'Cross-Store Comparison — Floorprice';
-    bodyHtml = renderComparePage(compareGroups);
+    content = renderComparePage(groups);
   } else {
-    document.title = route.name === 'saved'
-      ? 'Watchlist — Floorprice'
-      : 'Floorprice — Black Friday & Cyber Weekend 2026 Deal Ledger';
-    const filtered = sortDeals(filterDeals(DEALS, state), state.sort);
-    const hasFilter =
-      state.query.trim() !== '' ||
-      state.category !== 'all' ||
-      state.store !== 'all' ||
-      state.minDiscount > 0 ||
-      state.verdict !== 'all';
-
-    const gridHtml = filtered.length > 0
-      ? `<section class="deal-grid" aria-label="Verified deals">${filtered
-          .map((d) => renderDealCard(d, state.savedIds.has(d.id), peerSummaryMap.get(d.compareGroup) || null))
-          .join('')}</section>`
+    document.title = route.name === 'saved' ? 'Watchlist — Floorprice' : 'Floorprice — Black Friday & Cyber Weekend 2026 Deal Ledger';
+    const items = sortDeals(filterDeals(DEALS, filters), filters.sort);
+    const filteredActive = filters.query.trim() !== '' || filters.category !== 'all' || filters.store !== 'all' || filters.minDiscount > 0 || filters.verdict !== 'all';
+    const cardsHtml = items.length > 0
+      ? `<section class="fp-grid" aria-label="Verified deals">${items.map((d) => renderDealCard(d, filters.savedIds.has(d.id), peerMap.get(d.compareGroup) || null)).join('')}</section>`
       : renderEmptyState(route.name === 'saved');
-
-    const compareBanner = route.name === 'board' && !hasFilter ? renderCompareStrip(compareGroups) : '';
-
-    bodyHtml = `
-      ${route.name === 'board' ? renderControls(state, facets, filtered.length, DEALS.length) : '<section class="saved-head"><h1>Saved Watchlist</h1><p>Deals bookmarked for Black Friday and Cyber Weekend checkout.</p></section>'}
-      ${compareBanner}
-      ${gridHtml}
-    `;
+    const stripHtml = route.name === 'board' && !filteredActive ? renderCompareStrip(groups) : '';
+    const topBar = route.name === 'board' ? renderControls(filters, facets, items.length, DEALS.length) : '<section class="fp-saved-head"><h1>Saved Watchlist</h1><p>Bookmarked deals for Black Friday &amp; Cyber Weekend checkout.</p></section>';
+    content = `${topBar}${stripHtml}${cardsHtml}`;
   }
 
-  root.innerHTML = `
-    ${renderMasthead(META, summary, route, state.savedIds.size, compareGroups.length)}
-    <main class="main-content">${bodyHtml}</main>
-    ${renderFooter(META)}
-  `;
-
-  wireInteractions(route);
-  if (scrollTop) window.scrollTo(0, 0);
+  appRoot.innerHTML = `${renderMasthead(META, stats, route, filters.savedIds.size, groups.length)}<main class="fp-main">${content}</main>${renderFooter(META)}`;
+  bindEvents(route);
+  if (scrollReset) window.scrollTo(0, 0);
   window.__shotReady = true;
 }
 
-window.addEventListener('hashchange', () => renderApp(true));
-renderApp(true);
+window.addEventListener('hashchange', () => updateView(true));
+updateView(true);

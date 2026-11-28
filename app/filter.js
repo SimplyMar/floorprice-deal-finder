@@ -1,141 +1,100 @@
-// Search, multi-facet filtering, deal scoring sort, and cross-store comparison grouping.
+// Search filtering, facet aggregation, scoring sort, and cross-store comparison grouping.
 
 import { computeDealScore, computeSavings, verdictInfo } from './verdict.js';
 
-export function collectFacets(deals) {
-  const categories = new Map();
-  const stores = new Map();
-  const verdicts = new Map();
-
-  for (const deal of deals) {
-    categories.set(deal.category, (categories.get(deal.category) || 0) + 1);
-    stores.set(deal.store, (stores.get(deal.store) || 0) + 1);
-    verdicts.set(deal.verdict, (verdicts.get(deal.verdict) || 0) + 1);
+export function collectFacets(list) {
+  const catCounts = new Map();
+  const storeCounts = new Map();
+  const verdictCounts = new Map();
+  for (const item of list) {
+    catCounts.set(item.category, (catCounts.get(item.category) || 0) + 1);
+    storeCounts.set(item.store, (storeCounts.get(item.store) || 0) + 1);
+    verdictCounts.set(item.verdict, (verdictCounts.get(item.verdict) || 0) + 1);
   }
-
   return {
-    categories: [...categories.entries()].sort((a, b) => b[1] - a[1]),
-    stores: [...stores.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
-    verdicts,
+    categories: [...catCounts.entries()].sort((x, y) => y[1] - x[1]),
+    stores: [...storeCounts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])),
+    verdicts: verdictCounts,
   };
 }
 
-export function filterDeals(deals, state) {
-  const q = state.query.trim().toLowerCase();
-  const terms = q ? q.split(/\s+/).filter(Boolean) : [];
-
-  return deals.filter((deal) => {
-    const { pct } = computeSavings(deal);
-    if (state.category !== 'all' && deal.category !== state.category) return false;
-    if (state.store !== 'all' && deal.store !== state.store) return false;
-    if (state.verdict !== 'all' && deal.verdict !== state.verdict) return false;
-    if (state.minDiscount > 0 && pct < state.minDiscount) return false;
-    if (state.maxPrice > 0 && deal.salePrice > state.maxPrice) return false;
-    if (state.savedOnly && !state.savedIds.has(deal.id)) return false;
-
-    if (terms.length > 0) {
-      const hay = `${deal.title} ${deal.brand} ${deal.store} ${deal.category} ${deal.verdictNote} ${deal.condition || ''} ${deal.sourceName}`.toLowerCase();
-      for (const t of terms) {
-        if (!hay.includes(t)) return false;
+export function filterDeals(list, filters) {
+  const tokens = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((item) => {
+    const { pct } = computeSavings(item);
+    if (filters.category !== 'all' && item.category !== filters.category) return false;
+    if (filters.store !== 'all' && item.store !== filters.store) return false;
+    if (filters.verdict !== 'all' && item.verdict !== filters.verdict) return false;
+    if (filters.minDiscount > 0 && pct < filters.minDiscount) return false;
+    if (filters.maxPrice > 0 && item.salePrice > filters.maxPrice) return false;
+    if (filters.savedOnly && !filters.savedIds.has(item.id)) return false;
+    if (tokens.length > 0) {
+      const text = `${item.title} ${item.brand} ${item.store} ${item.category} ${item.verdictNote} ${item.condition} ${item.sourceName}`.toLowerCase();
+      for (const tok of tokens) {
+        if (!text.includes(tok)) return false;
       }
     }
     return true;
   });
 }
 
-export function sortDeals(deals, sortBy) {
-  const list = [...deals];
-  list.sort((a, b) => {
-    const sa = computeSavings(a);
-    const sb = computeSavings(b);
-    const va = verdictInfo(a.verdict).rank;
-    const vb = verdictInfo(b.verdict).rank;
-
-    switch (sortBy) {
-      case 'score':
-        return computeDealScore(b) - computeDealScore(a) || sb.pct - sa.pct;
-      case 'discount':
-        return sb.pct - sa.pct || sb.saved - sa.saved;
-      case 'savings':
-        return sb.saved - sa.saved || sb.pct - sa.pct;
-      case 'price-asc':
-        return a.salePrice - b.salePrice || sb.pct - sa.pct;
-      case 'price-desc':
-        return b.salePrice - a.salePrice;
-      case 'checked':
-        return new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime() || computeDealScore(b) - computeDealScore(a);
-      case 'verdict':
-      default: {
-        const ra = a.featuredRank || 999;
-        const rb = b.featuredRank || 999;
-        if (ra !== rb) return ra - rb;
-        return (
-          vb - va ||
-          computeDealScore(b) - computeDealScore(a) ||
-          sb.pct - sa.pct
-        );
-      }
-    }
+export function sortDeals(list, mode) {
+  const copy = [...list];
+  copy.sort((x, y) => {
+    const sx = computeSavings(x);
+    const sy = computeSavings(y);
+    const wx = verdictInfo(x.verdict).weight;
+    const wy = verdictInfo(y.verdict).weight;
+    if (mode === 'score') return computeDealScore(y) - computeDealScore(x) || sy.pct - sx.pct;
+    if (mode === 'discount') return sy.pct - sx.pct || sy.saved - sx.saved;
+    if (mode === 'savings') return sy.saved - sx.saved || sy.pct - sx.pct;
+    if (mode === 'price-asc') return x.salePrice - y.salePrice || sy.pct - sx.pct;
+    if (mode === 'price-desc') return y.salePrice - x.salePrice;
+    if (mode === 'checked') return Date.parse(y.checkedAt) - Date.parse(x.checkedAt) || computeDealScore(y) - computeDealScore(x);
+    const rx = x.featuredRank || 999;
+    const ry = y.featuredRank || 999;
+    if (rx !== ry) return rx - ry;
+    return wy - wx || computeDealScore(y) - computeDealScore(x) || sy.pct - sx.pct;
   });
-  return list;
+  return copy;
 }
 
-export function summarizeBoard(deals) {
+export function summarizeBoard(list) {
   let allTimeLows = 0;
   let strongDeals = 0;
   let flaggedWeak = 0;
-  const storeSet = new Set();
-
-  for (const deal of deals) {
-    storeSet.add(deal.store);
-    if (deal.verdict === 'all-time-low') allTimeLows += 1;
-    else if (deal.verdict === 'strong') strongDeals += 1;
-    else if (deal.verdict === 'inflated') flaggedWeak += 1;
+  const stores = new Set();
+  for (const item of list) {
+    stores.add(item.store);
+    if (item.verdict === 'all-time-low') allTimeLows += 1;
+    else if (item.verdict === 'strong') strongDeals += 1;
+    else if (item.verdict === 'inflated') flaggedWeak += 1;
   }
-
-  return {
-    total: deals.length,
-    stores: storeSet.size,
-    allTimeLows,
-    strongDeals,
-    flaggedWeak,
-  };
+  return { total: list.length, stores: stores.size, allTimeLows, strongDeals, flaggedWeak };
 }
 
-export function groupCrossStoreDeals(deals) {
-  const groups = new Map();
-  for (const deal of deals) {
-    if (!deal.compareGroup) continue;
-    if (!groups.has(deal.compareGroup)) {
-      groups.set(deal.compareGroup, {
-        key: deal.compareGroup,
-        label: deal.compareLabel || deal.title,
-        category: deal.category,
-        offers: [],
-      });
+export function groupCrossStoreDeals(list) {
+  const byKey = new Map();
+  for (const item of list) {
+    if (!item.compareGroup) continue;
+    if (!byKey.has(item.compareGroup)) {
+      byKey.set(item.compareGroup, { key: item.compareGroup, label: item.compareLabel || item.title, category: item.category, offers: [] });
     }
-    groups.get(deal.compareGroup).offers.push(deal);
+    byKey.get(item.compareGroup).offers.push(item);
   }
-
-  const result = [];
-  for (const group of groups.values()) {
-    if (group.offers.length < 2) continue;
-    group.offers.sort((a, b) => a.salePrice - b.salePrice || computeSavings(b).pct - computeSavings(a).pct);
-    const lowestPrice = group.offers[0].salePrice;
-    const highestPrice = group.offers[group.offers.length - 1].salePrice;
-    result.push({
-      ...group,
-      lowestPrice,
-      spread: Number((highestPrice - lowestPrice).toFixed(2)),
-    });
+  const out = [];
+  for (const grp of byKey.values()) {
+    if (grp.offers.length < 2) continue;
+    grp.offers.sort((x, y) => x.salePrice - y.salePrice || computeSavings(y).pct - computeSavings(x).pct);
+    const minPrice = grp.offers[0].salePrice;
+    const maxPrice = grp.offers[grp.offers.length - 1].salePrice;
+    out.push({ ...grp, lowestPrice: minPrice, spread: Number((maxPrice - minPrice).toFixed(2)) });
   }
-  result.sort((a, b) => b.spread - a.spread || a.lowestPrice - b.lowestPrice);
-  return result;
+  out.sort((x, y) => y.spread - x.spread || x.lowestPrice - y.lowestPrice);
+  return out;
 }
 
-export function findCrossStorePeers(deals, targetDeal) {
-  if (!targetDeal.compareGroup) return [];
-  return deals
-    .filter((d) => d.compareGroup === targetDeal.compareGroup)
-    .sort((a, b) => a.salePrice - b.salePrice);
+export function findCrossStorePeers(list, target) {
+  if (!target.compareGroup) return [];
+  return list.filter((x) => x.compareGroup === target.compareGroup).sort((x, y) => x.salePrice - y.salePrice);
 }
