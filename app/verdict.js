@@ -1,4 +1,4 @@
-// Savings math, honest deal-quality grading, and price-position formatting.
+// Honest deal-quality grading, transparent 0-100 deal scoring, and price formatting.
 
 export const VERDICT_META = {
   'all-time-low': {
@@ -13,7 +13,7 @@ export const VERDICT_META = {
     short: 'STRONG DEAL',
     rank: 3,
     tone: 'strong',
-    summary: 'Genuine markdown well below normal street price.',
+    summary: 'Verified markdown well below typical street price.',
   },
   routine: {
     label: 'Routine Sale',
@@ -27,7 +27,7 @@ export const VERDICT_META = {
     short: 'WEAK / SKIP',
     rank: 1,
     tone: 'inflated',
-    summary: 'Minimal real cut or high list anchor; skip unless urgent.',
+    summary: 'Minimal cut off normal street price or padded list anchor.',
   },
 };
 
@@ -40,6 +40,17 @@ export function computeSavings(deal) {
     ? Math.round(((deal.streetPrice - deal.salePrice) / deal.streetPrice) * 100)
     : pct;
   return { saved, pct, vsStreet };
+}
+
+export function computeDealScore(deal) {
+  const { pct, vsStreet } = computeSavings(deal);
+  const v = verdictInfo(deal.verdict);
+  const base = v.rank === 4 ? 54 : v.rank === 3 ? 42 : v.rank === 2 ? 26 : 12;
+  const streetPts = Math.max(0, Math.min(28, Math.round(vsStreet * 0.72)));
+  const pctPts = Math.max(0, Math.min(14, Math.round(pct * 0.24)));
+  const lowGap = deal.lowPrice > 0 ? Math.max(0, (deal.salePrice - deal.lowPrice) / deal.lowPrice) : 0;
+  const lowBonus = lowGap <= 0.01 ? 4 : lowGap <= 0.05 ? 2 : 0;
+  return Math.max(8, Math.min(99, base + streetPts + pctPts + lowBonus));
 }
 
 export function verdictInfo(verdictKey) {

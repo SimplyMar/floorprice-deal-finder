@@ -1,8 +1,8 @@
-// Hash router, interactive filter state, and lazy catalog loader.
+// Hash router, interactive filter state, watchlist persistence, and lazy module loader.
 
 import { collectFacets, filterDeals, groupCrossStoreDeals, sortDeals, summarizeBoard } from './filter.js';
 import {
-  renderCompareBanner,
+  renderCompareStrip,
   renderControls,
   renderDealCard,
   renderEmptyState,
@@ -26,11 +26,12 @@ const state = {
 
 let catalogCache = null;
 let detailModuleCache = null;
+let compareModuleCache = null;
 let lastHash = null;
 
 function loadSavedIds() {
   try {
-    const raw = localStorage.getItem('floorprice_saved_v1');
+    const raw = localStorage.getItem('floorprice_saved_v2');
     return new Set(raw ? JSON.parse(raw) : []);
   } catch {
     return new Set();
@@ -39,9 +40,9 @@ function loadSavedIds() {
 
 function persistSavedIds() {
   try {
-    localStorage.setItem('floorprice_saved_v1', JSON.stringify([...state.savedIds]));
+    localStorage.setItem('floorprice_saved_v2', JSON.stringify([...state.savedIds]));
   } catch {
-    // Storage unavailable in restricted frames.
+    // Storage disabled in sandboxed contexts.
   }
 }
 
@@ -54,12 +55,8 @@ function parseRoute() {
   if (dealMatch) {
     return { name: 'deal', id: decodeURIComponent(dealMatch[1]), params };
   }
-  if (pathPart === '#/compare') {
-    return { name: 'compare', params };
-  }
-  if (pathPart === '#/saved') {
-    return { name: 'saved', params };
-  }
+  if (pathPart === '#/compare') return { name: 'compare', params };
+  if (pathPart === '#/saved') return { name: 'saved', params };
   return { name: 'board', params };
 }
 
@@ -85,29 +82,33 @@ function resetFilters() {
 }
 
 async function ensureCatalog() {
-  if (!catalogCache) {
-    catalogCache = await import('./catalog.js');
-  }
+  if (!catalogCache) catalogCache = await import('./catalog.js');
   return catalogCache;
 }
 
 async function ensureDetailModule() {
-  if (!detailModuleCache) {
-    detailModuleCache = await import('./detail.js');
-  }
+  if (!detailModuleCache) detailModuleCache = await import('./detail.js');
   return detailModuleCache;
 }
 
-function buildPeerCountMap(deals) {
-  const counts = new Map();
-  for (const d of deals) {
-    if (!d.compareGroup) continue;
-    counts.set(d.compareGroup, (counts.get(d.compareGroup) || 0) + 1);
-  }
-  return counts;
+async function ensureCompareModule() {
+  if (!compareModuleCache) compareModuleCache = await import('./compare.js');
+  return compareModuleCache;
 }
 
-function wireInteractions(deals, route) {
+function buildPeerSummaryMap(compareGroups) {
+  const map = new Map();
+  for (const g of compareGroups) {
+    map.set(g.key, {
+      count: g.offers.length,
+      bestId: g.offers[0].id,
+      spread: g.spread,
+    });
+  }
+  return map;
+}
+
+function wireInteractions(route) {
   const search = document.getElementById('search-input');
   if (search) {
     search.addEventListener('input', (e) => {
@@ -183,7 +184,7 @@ async function renderApp(scrollTop = true) {
   const summary = summarizeBoard(DEALS);
   const facets = collectFacets(DEALS);
   const compareGroups = groupCrossStoreDeals(DEALS);
-  const peerMap = buildPeerCountMap(DEALS);
+  const peerSummaryMap = buildPeerSummaryMap(compareGroups);
 
   let bodyHtml = '';
 
@@ -198,13 +199,13 @@ async function renderApp(scrollTop = true) {
       bodyHtml = renderEmptyState(false);
     }
   } else if (route.name === 'compare') {
-    const { renderComparePage } = await ensureDetailModule();
+    const { renderComparePage } = await ensureCompareModule();
     document.title = 'Cross-Store Comparison — Floorprice';
     bodyHtml = renderComparePage(compareGroups);
   } else {
     document.title = route.name === 'saved'
       ? 'Watchlist — Floorprice'
-      : 'Floorprice — Verified Black Friday 2026 Deal Ledger';
+      : 'Floorprice — Black Friday & Cyber Weekend 2026 Deal Ledger';
     const filtered = sortDeals(filterDeals(DEALS, state), state.sort);
     const hasFilter =
       state.query.trim() !== '' ||
@@ -215,16 +216,16 @@ async function renderApp(scrollTop = true) {
 
     const gridHtml = filtered.length > 0
       ? `<section class="deal-grid" aria-label="Verified deals">${filtered
-          .map((d) => renderDealCard(d, state.savedIds.has(d.id), peerMap.get(d.compareGroup) || 0))
+          .map((d) => renderDealCard(d, state.savedIds.has(d.id), peerSummaryMap.get(d.compareGroup) || null))
           .join('')}</section>`
       : renderEmptyState(route.name === 'saved');
 
-    const compareBanner = route.name === 'board' && !hasFilter ? renderCompareBanner(compareGroups) : '';
+    const compareBanner = route.name === 'board' && !hasFilter ? renderCompareStrip(compareGroups) : '';
 
     bodyHtml = `
-      ${route.name === 'board' ? renderControls(state, facets, filtered.length, DEALS.length) : '<section class="saved-head"><h1>Saved Watchlist</h1><p>Deals you bookmarked for Black Friday and Cyber Monday checkout.</p></section>'}
-      ${gridHtml}
+      ${route.name === 'board' ? renderControls(state, facets, filtered.length, DEALS.length) : '<section class="saved-head"><h1>Saved Watchlist</h1><p>Deals bookmarked for Black Friday and Cyber Weekend checkout.</p></section>'}
       ${compareBanner}
+      ${gridHtml}
     `;
   }
 
@@ -234,7 +235,7 @@ async function renderApp(scrollTop = true) {
     ${renderFooter(META)}
   `;
 
-  wireInteractions(DEALS, route);
+  wireInteractions(route);
   if (scrollTop) window.scrollTo(0, 0);
   window.__shotReady = true;
 }

@@ -3,24 +3,24 @@
     "file": "1-deals-board.jpg",
     "route": "#/",
     "viewport": "1280x800",
-    "description": "Cover view of Floorprice verified Black Friday 2026 ledger with 67 deals across 9 stores, audit KPIs, search/filter toolbar, and 6 featured multi-store deals."
+    "description": "Cover view of Floorprice verified Black Friday & Cyber Weekend 2026 ledger with 78 deals across 10 stores, top cross-store price comparison strip, 0-100 Deal Scores, search/filter bar, and top verified deal cards."
   },
   {
     "file": "2-filtered-search.jpg",
     "route": "#/?cat=TVs+%26+Home+Theater&q=4K&sort=price-asc",
     "viewport": "1280x800",
-    "description": "Active search ('4K') + category filter ('TVs & Home Theater') + Lowest Price sort showing all four honest verdict tiers (All-Time Low, Strong Deal, Routine Sale, Weak / Skip) across Best Buy, Target, Walmart, and B&H Photo."
+    "description": "Filtered search ('4K' in TVs & Home Theater sorted by Lowest Price) showing honest verdict tiers (All-Time Low, Strong Deal, Routine Sale, Weak / Skip) across Best Buy, Target, Walmart, and B&H Photo."
   },
   {
     "file": "3-deal-audit.jpg",
-    "route": "#/deal/keurig-k-express-essentials-walmart",
+    "route": "#/deal/apple-macbook-air-m5-amazon",
     "viewport": "1280x800",
-    "description": "Single deal price audit page with tracked low vs typical street vs list gauge, verification ledger, shopper notes, and side-by-side Walmart vs Amazon cross-store comparison."
+    "description": "Single deal audit view for Apple MacBook Air 13-inch (M5) showing 0-100 Deal Score, tracked low vs street vs list metrics, verification ledger, shopper notes, and Amazon ($999) vs Best Buy ($1,049) cross-store table."
   },
   {
     "file": "4-phone-view.jpg",
     "route": "#/",
     "viewport": "390x844",
-    "description": "Responsive single-column phone layout with compact header, horizontal category strip, working search/filters, and complete deal cards with zero horizontal overflow."
+    "description": "Compact responsive phone layout showing slim masthead, single-row controls, horizontal category strip, and multiple full deal cards with zero horizontal overflow."
   }
 ]
