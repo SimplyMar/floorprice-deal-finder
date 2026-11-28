@@ -1,9 +1,9 @@
-// Hash router, interactive filter & shortlist state, and lazy module loader.
+// Floorprice v3 client shell: hash routing, filter/shortlist state, and lazy ES module loading.
 
-const root = document.getElementById('app');
-const STORE_KEY = 'floorprice_saved_v3';
+const mountNode = document.getElementById('app');
+const WATCH_STORAGE_KEY = 'floorprice_shortlist_v3';
 
-const state = {
+const uiState = {
   query: '',
   category: 'all',
   store: 'all',
@@ -12,75 +12,83 @@ const state = {
   verdict: 'all',
   sort: 'verdict',
   savedOnly: false,
-  savedIds: loadSaved(),
+  savedIds: readSavedShortlist(),
   copied: false,
 };
 
-let mods = {};
-let lastHash = null;
+let lazyBundle = null;
+let previousHash = null;
 
-function esc(s) {
-  return String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+function sanitizeText(raw) {
+  return String(raw ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
 }
 
-function loadSaved() {
+function readSavedShortlist() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    return new Set(raw ? JSON.parse(raw) : []);
+    const stored = localStorage.getItem(WATCH_STORAGE_KEY);
+    return new Set(stored ? JSON.parse(stored) : []);
   } catch {
     return new Set();
   }
 }
 
-function persistSaved() {
+function writeSavedShortlist() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify([...state.savedIds]));
-  } catch {}
+    localStorage.setItem(WATCH_STORAGE_KEY, JSON.stringify([...uiState.savedIds]));
+  } catch {
+    // Ignore storage denial in restricted browser frames.
+  }
 }
 
-function parseRoute() {
-  const h = location.hash || '#/';
-  const [path, qs = ''] = h.split('?');
-  const params = new URLSearchParams(qs);
-  const m = path.match(/^#\/deal\/([^/?]+)/);
-  if (m) return { name: 'deal', id: decodeURIComponent(m[1]), params };
-  if (path === '#/compare') return { name: 'compare', params };
-  if (path === '#/fakes') return { name: 'fakes', params };
-  if (path === '#/saved') return { name: 'saved', params };
-  return { name: 'board', params };
+function decodeLocationHash() {
+  const fullHash = location.hash || '#/';
+  const [pathname, queryPart = ''] = fullHash.split('?');
+  const qs = new URLSearchParams(queryPart);
+  const dealHit = pathname.match(/^#\/deal\/([^/?]+)/);
+  if (dealHit) return { name: 'deal', id: decodeURIComponent(dealHit[1]), qs };
+  if (pathname === '#/compare') return { name: 'compare', qs };
+  if (pathname === '#/fakes') return { name: 'fakes', qs };
+  if (pathname === '#/saved') return { name: 'saved', qs };
+  return { name: 'board', qs };
 }
 
-function resetFilters() {
-  state.query = '';
-  state.category = 'all';
-  state.store = 'all';
-  state.minDiscount = 0;
-  state.maxPrice = 0;
-  state.verdict = 'all';
-  state.sort = 'verdict';
+function resetAllFacets() {
+  uiState.query = '';
+  uiState.category = 'all';
+  uiState.store = 'all';
+  uiState.minDiscount = 0;
+  uiState.maxPrice = 0;
+  uiState.verdict = 'all';
+  uiState.sort = 'verdict';
 }
 
-function applyParams(params) {
-  resetFilters();
-  if (!params || [...params.keys()].length === 0) return;
-  if (params.has('q')) state.query = params.get('q') || '';
-  if (params.has('cat')) state.category = params.get('cat') || 'all';
-  if (params.has('store')) state.store = params.get('store') || 'all';
-  if (params.has('min')) state.minDiscount = Number(params.get('min')) || 0;
-  if (params.has('max')) state.maxPrice = Number(params.get('max')) || 0;
-  if (params.has('verdict')) state.verdict = params.get('verdict') || 'all';
-  if (params.has('sort')) state.sort = params.get('sort') || 'verdict';
-  if (params.has('saved')) {
-    const ids = (params.get('saved') || '').split(',').map((s) => s.trim()).filter(Boolean);
-    if (ids.length) {
-      state.savedIds = new Set(ids);
-      persistSaved();
+function hydrateStateFromQuery(qs) {
+  resetAllFacets();
+  if (!qs || [...qs.keys()].length === 0) return;
+  if (qs.has('q')) uiState.query = qs.get('q') || '';
+  if (qs.has('cat')) uiState.category = qs.get('cat') || 'all';
+  if (qs.has('store')) uiState.store = qs.get('store') || 'all';
+  if (qs.has('min')) uiState.minDiscount = Number(qs.get('min')) || 0;
+  if (qs.has('max')) uiState.maxPrice = Number(qs.get('max')) || 0;
+  if (qs.has('verdict')) uiState.verdict = qs.get('verdict') || 'all';
+  if (qs.has('sort')) uiState.sort = qs.get('sort') || 'verdict';
+  if (qs.has('saved')) {
+    const picked = (qs.get('saved') || '')
+      .split(',')
+      .map((token) => token.trim())
+      .filter(Boolean);
+    if (picked.length > 0) {
+      uiState.savedIds = new Set(picked);
+      writeSavedShortlist();
     }
   }
 }
 
-async function ensureCore() {
-  if (!mods.data) {
+async function loadCoreModules() {
+  if (!lazyBundle) {
     const [data, scoring, filters, board, shortlist] = await Promise.all([
       import('./deals-data.js'),
       import('./scoring.js'),
@@ -88,142 +96,153 @@ async function ensureCore() {
       import('./board-view.js'),
       import('./shortlist.js'),
     ]);
-    mods = { data, scoring, filters, board, shortlist };
+    lazyBundle = { data, scoring, filters, board, shortlist, audit: null, compare: null };
   }
-  return mods;
+  return lazyBundle;
 }
 
-function peerMap(groups) {
-  const map = new Map();
-  for (const g of groups) map.set(g.key, { count: g.offers.length, bestId: g.offers[0].id, spread: g.spread });
-  return map;
+function indexMatchupPeers(matchups) {
+  const byKey = new Map();
+  for (const grp of matchups) {
+    byKey.set(grp.key, {
+      count: grp.offers.length,
+      bestId: grp.offers[0].id,
+      spread: grp.spread,
+    });
+  }
+  return byKey;
 }
 
-function wireEvents(deals) {
-  const input = document.getElementById('search-input');
-  if (input) {
-    input.addEventListener('input', (e) => {
-      state.query = e.target.value;
-      renderApp(false).then(() => {
-        const next = document.getElementById('search-input');
-        if (next) {
-          next.focus();
-          next.setSelectionRange(next.value.length, next.value.length);
+function attachDomListeners(allDeals) {
+  const searchBox = document.getElementById('search-input');
+  if (searchBox) {
+    searchBox.addEventListener('input', (ev) => {
+      uiState.query = ev.target.value;
+      paintCurrentRoute(false).then(() => {
+        const refocused = document.getElementById('search-input');
+        if (refocused) {
+          refocused.focus();
+          refocused.setSelectionRange(refocused.value.length, refocused.value.length);
         }
       });
     });
   }
-  const hook = (id, key, num = false) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener('change', (e) => {
-      state[key] = num ? Number(e.target.value) : e.target.value;
-      renderApp(false);
+
+  const bindSelectControl = (domId, field, asNum = false) => {
+    const node = document.getElementById(domId);
+    if (!node) return;
+    node.addEventListener('change', (ev) => {
+      uiState[field] = asNum ? Number(ev.target.value) : ev.target.value;
+      paintCurrentRoute(false);
     });
   };
-  hook('store-select', 'store');
-  hook('discount-select', 'minDiscount', true);
-  hook('price-select', 'maxPrice', true);
-  hook('verdict-select', 'verdict');
-  hook('sort-select', 'sort');
+  bindSelectControl('store-select', 'store');
+  bindSelectControl('discount-select', 'minDiscount', true);
+  bindSelectControl('price-select', 'maxPrice', true);
+  bindSelectControl('verdict-select', 'verdict');
+  bindSelectControl('sort-select', 'sort');
 
-  root.querySelectorAll('[data-cat]').forEach((el) => {
-    el.addEventListener('click', () => {
-      state.category = el.getAttribute('data-cat') || 'all';
-      renderApp(false);
+  mountNode.querySelectorAll('[data-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.category = btn.getAttribute('data-cat') || 'all';
+      paintCurrentRoute(false);
     });
   });
 
-  root.querySelectorAll('[data-clear]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const k = el.getAttribute('data-clear');
-      if (k === 'all') resetFilters();
-      else if (k === 'query') state.query = '';
-      else if (k === 'category') state.category = 'all';
-      else if (k === 'store') state.store = 'all';
-      else if (k === 'minDiscount') state.minDiscount = 0;
-      else if (k === 'maxPrice') state.maxPrice = 0;
-      else if (k === 'verdict') state.verdict = 'all';
-      renderApp(false);
+  mountNode.querySelectorAll('[data-clear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-clear');
+      if (target === 'all') resetAllFacets();
+      else if (target === 'query') uiState.query = '';
+      else if (target === 'category') uiState.category = 'all';
+      else if (target === 'store') uiState.store = 'all';
+      else if (target === 'minDiscount') uiState.minDiscount = 0;
+      else if (target === 'maxPrice') uiState.maxPrice = 0;
+      else if (target === 'verdict') uiState.verdict = 'all';
+      paintCurrentRoute(false);
     });
   });
 
-  root.querySelectorAll('[data-save]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const id = el.getAttribute('data-save');
-      if (!id) return;
-      if (state.savedIds.has(id)) state.savedIds.delete(id);
-      else state.savedIds.add(id);
-      state.copied = false;
-      persistSaved();
-      renderApp(false);
+  mountNode.querySelectorAll('[data-save]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dealId = btn.getAttribute('data-save');
+      if (!dealId) return;
+      if (uiState.savedIds.has(dealId)) uiState.savedIds.delete(dealId);
+      else uiState.savedIds.add(dealId);
+      uiState.copied = false;
+      writeSavedShortlist();
+      paintCurrentRoute(false);
     });
   });
 
-  root.querySelectorAll('[data-copy-share]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const url = mods.shortlist.buildShareUrl(state.savedIds);
-      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).catch(() => {});
-      state.copied = true;
-      renderApp(false);
+  mountNode.querySelectorAll('[data-copy-share]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const shareHref = lazyBundle.shortlist.buildShareUrl(uiState.savedIds);
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(shareHref).catch(() => {});
+      uiState.copied = true;
+      paintCurrentRoute(false);
     });
   });
 
-  root.querySelectorAll('[data-export]').forEach((el) => {
-    el.addEventListener('click', () => {
-      mods.shortlist.triggerExport(deals, state.savedIds, el.getAttribute('data-export'));
+  mountNode.querySelectorAll('[data-export]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const fmt = btn.getAttribute('data-export');
+      lazyBundle.shortlist.triggerExport(allDeals, uiState.savedIds, fmt);
     });
   });
 }
 
-async function renderApp(fromHash = true) {
-  const m = await ensureCore();
-  const { DEALS, AUDIT_META } = m.data;
-  const route = parseRoute();
-  const hash = location.hash || '#/';
-  if (fromHash && hash !== lastHash) {
-    applyParams(route.params);
-    lastHash = hash;
+async function paintCurrentRoute(syncFromHash = true) {
+  const mods = await loadCoreModules();
+  const { DEALS, AUDIT_META } = mods.data;
+  const route = decodeLocationHash();
+  const rawHash = location.hash || '#/';
+  if (syncFromHash && rawHash !== previousHash) {
+    hydrateStateFromQuery(route.qs);
+    previousHash = rawHash;
   }
 
-  const summary = m.filters.summarizeBoard(DEALS);
-  const groups = m.filters.groupCrossStoreDeals(DEALS);
-  const facets = m.filters.collectFacets(DEALS);
-  const flagged = DEALS
-    .filter((d) => d.verdict === 'inflated')
-    .sort((a, b) => m.scoring.computeSavings(a).pct - m.scoring.computeSavings(b).pct);
-  const pMap = peerMap(groups);
+  const boardStats = mods.filters.summarizeBoard(DEALS);
+  const matchups = mods.filters.groupCrossStoreDeals(DEALS);
+  const facets = mods.filters.collectFacets(DEALS);
+  const fakeDeals = DEALS
+    .filter((entry) => entry.verdict === 'inflated')
+    .sort((a, b) => mods.scoring.computeSavings(a).pct - mods.scoring.computeSavings(b).pct);
+  const peerIndex = indexMatchupPeers(matchups);
 
-  let body = '';
+  let mainHtml = '';
   if (route.name === 'deal') {
     if (!mods.audit) mods.audit = await import('./audit-view.js');
-    const hit = DEALS.find((d) => d.id === route.id);
-    body = hit
-      ? mods.audit.renderDealDetail(hit, DEALS, state.savedIds.has(hit.id))
-      : `<section class="fp-empty"><h2>Deal not found</h2><p>ID "${esc(route.id)}" is not in this audit.</p><a class="fp-btn-shop" href="#/">Back to all deals</a></section>`;
+    const selected = DEALS.find((entry) => entry.id === route.id);
+    mainHtml = selected
+      ? mods.audit.renderDealDetail(selected, DEALS, uiState.savedIds.has(selected.id))
+      : `<section class="fp-empty"><h2>Deal not found</h2><p>Entry "${sanitizeText(route.id)}" was not found in this audit.</p><a class="fp-btn-shop" href="#/">Back to all deals</a></section>`;
   } else if (route.name === 'compare') {
     if (!mods.compare) mods.compare = await import('./compare-view.js');
-    body = mods.compare.renderComparePage(groups);
+    mainHtml = mods.compare.renderComparePage(matchups);
   } else if (route.name === 'fakes') {
     if (!mods.compare) mods.compare = await import('./compare-view.js');
-    body = mods.compare.renderFakeWatchPage(DEALS);
+    mainHtml = mods.compare.renderFakeWatchPage(DEALS);
   } else if (route.name === 'saved') {
-    body = m.shortlist.renderShortlistPage(DEALS, state.savedIds, state.copied);
+    mainHtml = mods.shortlist.renderShortlistPage(DEALS, uiState.savedIds, uiState.copied);
   } else {
-    state.savedOnly = false;
-    const filtered = m.filters.sortDeals(m.filters.filterDeals(DEALS, state), state.sort);
-    const hasFilter = Boolean(state.query || state.category !== 'all' || state.store !== 'all' || state.minDiscount > 0 || state.maxPrice > 0 || state.verdict !== 'all');
-    const intel = !hasFilter ? m.board.renderIntelStrip(groups, flagged) : '';
-    const shortBar = m.shortlist.renderShortlistBanner(DEALS, state.savedIds, state.copied);
-    const grid = filtered.length
-      ? `<section class="fp-grid">${filtered.map((d) => m.board.renderDealCard(d, state.savedIds.has(d.id), d.compareGroup ? pMap.get(d.compareGroup) : null)).join('')}</section>`
-      : m.board.renderEmptyState();
-    body = m.board.renderControls(state, facets, filtered.length, DEALS.length) + shortBar + intel + grid;
+    uiState.savedOnly = false;
+    const visibleDeals = mods.filters.sortDeals(mods.filters.filterDeals(DEALS, uiState), uiState.sort);
+    const filteringActive = Boolean(
+      uiState.query || uiState.category !== 'all' || uiState.store !== 'all' ||
+      uiState.minDiscount > 0 || uiState.maxPrice > 0 || uiState.verdict !== 'all'
+    );
+    const radarStrip = !filteringActive ? mods.board.renderIntelStrip(matchups, fakeDeals) : '';
+    const shortlistBar = mods.shortlist.renderShortlistBanner(DEALS, uiState.savedIds, uiState.copied);
+    const cardsHtml = visibleDeals.length
+      ? `<section class="fp-grid">${visibleDeals.map((entry) => mods.board.renderDealCard(entry, uiState.savedIds.has(entry.id), entry.compareGroup ? peerIndex.get(entry.compareGroup) : null)).join('')}</section>`
+      : mods.board.renderEmptyState();
+    mainHtml = mods.board.renderControls(uiState, facets, visibleDeals.length, DEALS.length) + shortlistBar + radarStrip + cardsHtml;
   }
 
-  root.innerHTML = `<div class="fp-shell">${m.board.renderMasthead(summary, route.name, groups.length, state.savedIds.size, AUDIT_META)}<main>${body}</main>${m.board.renderFooter(AUDIT_META)}</div>`;
-  wireEvents(DEALS);
+  mountNode.innerHTML = `<div class="fp-shell">${mods.board.renderMasthead(boardStats, route.name, matchups.length, uiState.savedIds.size, AUDIT_META)}<main>${mainHtml}</main>${mods.board.renderFooter(AUDIT_META)}</div>`;
+  attachDomListeners(DEALS);
 }
 
-window.addEventListener('hashchange', () => renderApp(true));
-renderApp(true);
+window.addEventListener('hashchange', () => paintCurrentRoute(true));
+paintCurrentRoute(true);
