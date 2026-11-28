@@ -1,31 +1,33 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-frontend.ts';
 
-const PROJECT_ROOT = fileURLToPath(new URL('.', import.meta.url));
-const DEST_DIR = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const REPO_ROOT = fileURLToPath(new URL('.', import.meta.url));
+const OUT_ROOT = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-const SUBMISSION_LIMITS = {
+const GATE_CAPS = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   app_max_files: 993,
   app_max_bytes: 16777216,
 };
 
-function buildSubmission(): void {
-  mkdirSync(DEST_DIR, { recursive: true });
-  cpSync(join(PROJECT_ROOT, 'app'), join(DEST_DIR, 'app'), { recursive: true });
-
-  const shotSource = join(PROJECT_ROOT, 'screenshots');
-  const shotTarget = join(DEST_DIR, 'screenshots');
-  mkdirSync(shotTarget, { recursive: true });
-  if (existsSync(shotSource)) {
-    cpSync(shotSource, shotTarget, { recursive: true });
+function mirrorFolder(name: string): void {
+  const from = path.join(REPO_ROOT, name);
+  const to = path.join(OUT_ROOT, name);
+  fs.mkdirSync(to, { recursive: true });
+  if (fs.existsSync(from)) {
+    fs.cpSync(from, to, { recursive: true });
   }
-
-  const dossierPayload = buildDossier(DEST_DIR, SUBMISSION_LIMITS);
-  writeFileSync(join(DEST_DIR, 'dossier.json'), dossierPayload, { mode: 0o644 });
 }
 
-buildSubmission();
+function generateDossierOutput(): void {
+  fs.mkdirSync(OUT_ROOT, { recursive: true });
+  mirrorFolder('app');
+  mirrorFolder('screenshots');
+  const serialized = buildDossier(OUT_ROOT, GATE_CAPS);
+  fs.writeFileSync(path.join(OUT_ROOT, 'dossier.json'), serialized, { mode: 0o644 });
+}
+
+generateDossierOutput();
